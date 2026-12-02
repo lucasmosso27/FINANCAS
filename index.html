@@ -1039,6 +1039,8 @@ Frase: ${txt}`;
         : r.aPagar ? `<div class="apagar"><span class="k">Fatura a pagar · vence ${venceEm(F)}</span><span class="v">${brl(totF)}</span><button class="small primary" data-pagar="${F}">Paguei</button></div>`
         : `<div><span class="k">Fatura de ${nomeF}</span><span class="v" style="color:var(--gasto)">−${brl(totF)}</span><span class="s">${S.mes > ym(new Date()) ? "prevista" : `venceu ${venceEm(F)}`}</span></div>`;
     }
+    // No mês, a fatura já tem o quadro dela: "Gastou" mostra só o que saiu fora do cartão
+    const gastoReal = ano ? r.gastos : r.gastos - r.its.filter(i => i.tipo === "gasto" && i.fatura).reduce((a, i) => a + i.valor, 0);
     $("kpis").innerHTML = `
       <div class="hero">
         <span class="k">${ano ? `Saldo no fim de ${y}` : S.mes > ym(new Date()) ? "Saldo previsto" : "Saldo"}</span>
@@ -1052,7 +1054,7 @@ Frase: ${txt}`;
       ${partes.length ? `<div class="dv-bar" style="margin:0" role="img" aria-label="Gastos ${brl(r.gastos)}, investido ${brl(r.investido)}, sobra ${brl(r.sobra)}">${partes.map(([c, v]) => `<span class="${c}" style="flex:${v} 1 0"></span>`).join("")}</div>` : ""}
       <div class="mini3">
         <button data-vertipo="entrada" aria-label="Ver entradas"><span class="k">Entrou</span><span class="v" style="color:var(--entrada)">${brl(r.entradas)}</span></button>
-        <button data-vertipo="gasto" aria-label="Ver gastos"><span class="k">Gastou</span><span class="v" style="color:var(--gasto)">${brl(r.gastos)}</span>${r.cartao ? `<span class="s">${brl(r.cartao)} de fatura</span>` : ""}</button>
+        <button data-vertipo="gasto" aria-label="Ver gastos"><span class="k">Gastou</span><span class="v" style="color:var(--gasto)">${brl(gastoReal)}</span>${!ano && fatBox ? `<span class="s">sem a fatura</span>` : ""}</button>
         <button data-vertipo="investimento" aria-label="Ver investimentos"><span class="k">Investiu</span><span class="v" style="color:var(--invest)">${brl(r.investido)}</span>${meta > 0 ? `<span class="s">${Math.round(pct)}% da meta</span>` : ""}</button>
       </div>`;
 
