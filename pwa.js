@@ -7,7 +7,18 @@
   };
 
   // ---------- Offline ----------
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  // Atualização: confere se há versão nova ao abrir e ao voltar para o app; quando ela assume, recarrega sozinho
+  if ("serviceWorker" in navigator) {
+    const tinha = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+    let recarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinha || recarregou) return;
+      recarregou = true; location.reload();
+    });
+  }
   // Pede ao sistema para não apagar os dados por falta de espaço
   navigator.storage?.persist?.().catch(() => {});
 
