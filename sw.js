@@ -1,10 +1,11 @@
 // Guarda o app no aparelho para abrir sem internet. A versão muda a cada build.
-const VERSAO = "cf-6b72093d18";
+const VERSAO = "cf-90c906f2d6";
 const ARQUIVOS = ["./", "index.html", "manifest.webmanifest", "local-store.js", "pwa.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  // cache: "reload" ignora o cache do navegador, senão uma versão nova poderia guardar arquivos antigos
+  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSAO).map(k => caches.delete(k))))
