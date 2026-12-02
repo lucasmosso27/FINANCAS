@@ -127,8 +127,7 @@ button:disabled { opacity: .55; cursor: default; }
 .saldo2 > div { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; padding: 8px 4px; border-radius: 10px; background: var(--bg); min-width: 0; }
 .saldo2 .k { font-size: 12px; color: var(--muted); }
 .saldo2 .v { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.saldo2 .total { background: var(--accent-soft); }
-.saldo2 .total .v { font-size: 17px; }
+.saldo2 .s { font-size: 11px; color: var(--muted); }
 .mini3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .mini3 > button { border: 1px solid transparent; font: inherit; color: inherit; font-weight: 400; cursor: pointer; }
 .mini3 > button:hover, .mini3 > button:focus-visible { border-color: var(--line); }
@@ -616,6 +615,7 @@ details.card summary { font-family: var(--font-display); font-weight: 700; font-
   const faturaDoMes = m => { const c = cfgCartao(); return c.vencimento > c.fechamento ? m : addMonths(m, -1); };
   const faturaPaga = F => S.config.faturasPagas?.[F] || null;
   const diaMes = d => d.slice(8) + "/" + d.slice(5, 7);
+  const comSinal = v => (v > 0.004 ? "+" : v < -0.004 ? "−" : "") + brl(Math.abs(v));
 
   // Assinaturas viram cobranças mensais calculadas (não ficam gravadas uma a uma)
   function assinaturasVirtuais() {
@@ -1019,12 +1019,12 @@ Frase: ${txt}`;
     const partes = [["g", r.gastos], ["i", Math.max(0, r.investido)], ["s", Math.max(0, r.sobra)]].filter(([, v]) => v > 0);
     $("kpis").innerHTML = `
       <div class="hero">
-        <span class="k">${r.sobra < 0 ? "Faltou" : "Sobrou"} ${ano ? `em ${y}` : "no mês"}</span>
-        <span class="v" style="color:${r.sobra < 0 ? "var(--gasto)" : "var(--ink)"}">${brl(Math.abs(r.sobra))}</span>
+        <span class="k">${ano ? `Saldo no fim de ${y}` : S.mes > ym(new Date()) ? "Saldo previsto" : "Saldo total"}</span>
+        <span class="v" style="color:${saldoFim < 0 ? "var(--gasto)" : "var(--ink)"}">${brl(saldoFim)}</span>
       </div>
       <div class="saldo2">
-        <div><span class="k">Veio de ${ano ? y - 1 : mesNome(addMonths(S.mes, -1), { month: "long" })}</span><span class="v" style="color:${saldoIni < 0 ? "var(--gasto)" : "var(--ink)"}">${saldoIni > 0 ? "+" : ""}${brl(saldoIni)}</span></div>
-        <div class="total"><span class="k">Saldo ${S.mes > ym(new Date()) ? "previsto" : "total"}</span><span class="v" style="color:${saldoFim < 0 ? "var(--gasto)" : "var(--ink)"}">${brl(saldoFim)}</span></div>
+        <div><span class="k">Veio de ${ano ? y - 1 : mesNome(addMonths(S.mes, -1), { month: "long" })}</span><span class="v" style="color:${saldoIni < 0 ? "var(--gasto)" : "var(--ink)"}">${comSinal(saldoIni)}</span></div>
+        <div><span class="k">Resultado ${ano ? `de ${y}` : "do mês"}</span><span class="v" style="color:${r.sobra < 0 ? "var(--gasto)" : "var(--entrada)"}">${comSinal(r.sobra)}</span>${r.sobra < 0 && r.cartao ? `<span class="s">inclui fatura ${brl(r.cartao)}</span>` : ""}</div>
       </div>
       ${partes.length ? `<div class="dv-bar" style="margin:0" role="img" aria-label="Gastos ${brl(r.gastos)}, investido ${brl(r.investido)}, sobra ${brl(r.sobra)}">${partes.map(([c, v]) => `<span class="${c}" style="flex:${v} 1 0"></span>`).join("")}</div>` : ""}
       <div class="mini3">
