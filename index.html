@@ -128,6 +128,9 @@ button:disabled { opacity: .55; cursor: default; }
 .saldo2 .k { font-size: 12px; color: var(--muted); }
 .saldo2 .v { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .saldo2 .s { font-size: 11px; color: var(--muted); }
+.saldo2.um { grid-template-columns: 1fr; }
+.saldo2 .apagar { background: var(--accent-soft); gap: 4px; }
+.saldo2 .apagar .small { padding: 4px 14px; }
 .mini3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .mini3 > button { border: 1px solid transparent; font: inherit; color: inherit; font-weight: 400; cursor: pointer; }
 .mini3 > button:hover, .mini3 > button:focus-visible { border-color: var(--line); }
@@ -177,6 +180,9 @@ button:disabled { opacity: .55; cursor: default; }
 .fatura .v { font-family: var(--font-display); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .fatura .partes { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 4px; }
 .fatura .partes b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.sub-fat { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; font-weight: 600; }
+.sub-fat .ok { color: var(--entrada); }
+.sub-fat b { font-variant-numeric: tabular-nums; }
 .fatura .pago { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--entrada); font-weight: 600; font-size: 14px; }
 [data-fat] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fatura[data-fat]:active, .cat[data-fat]:active, p[data-fat]:active { opacity: .75; }
@@ -610,7 +616,8 @@ details.card summary { font-family: var(--font-display); font-weight: 700; font-
   const fechaEm = fat => pad(diaNoMes(fat, cfgCartao().fechamento)) + "/" + fat.slice(5, 7);
   const venceEm = fat => { const p = pagaEm(fat); return pad(diaNoMes(p, cfgCartao().vencimento)) + "/" + p.slice(5, 7); };
   // Gasto no cartão conta no mês em que a fatura é paga; o resto, no mês da data
-  const mesRef = i => i.fatura ? pagaEm(i.fatura) : i.data.slice(0, 7);
+  // (fatura marcada como paga conta no mês do pagamento)
+  const mesRef = i => i.fatura ? (faturaPaga(i.fatura) || "").slice(0, 7) || pagaEm(i.fatura) : i.data.slice(0, 7);
   // Fatura que entra nos gastos do mês m, e a data em que foi marcada como paga (ou null)
   const faturaDoMes = m => { const c = cfgCartao(); return c.vencimento > c.fechamento ? m : addMonths(m, -1); };
   const faturaPaga = F => S.config.faturasPagas?.[F] || null;
@@ -968,20 +975,25 @@ Frase: ${txt}`;
 
   // ---------- Cálculos ----------
   const doMes = m => todos().filter(i => i.data && mesRef(i) === m);
+  // Fatura do mês atual ainda não paga nem vencida: aparece como "a pagar" e só desconta quando for marcada como paga
+  const vencData = F => { const p = pagaEm(F); return p + "-" + pad(diaNoMes(p, cfgCartao().vencimento)); };
+  const aPagar = i => !!i.fatura && !faturaPaga(i.fatura) && pagaEm(i.fatura) === ym(new Date()) && vencData(i.fatura) >= iso(hoje());
   function resumo(m) {
-    const its = doMes(m);
+    const todosMes = doMes(m), pend = todosMes.filter(aPagar), its = todosMes.filter(i => !aPagar(i));
+    const aPagarTot = pend.reduce((a, i) => a + i.valor, 0);
     const soma = t => its.filter(i => i.tipo === t).reduce((a, i) => a + i.valor, 0);
     const porCat = {};
     for (const i of its) if (i.tipo === "gasto") porCat[i.categoria] = (porCat[i.categoria] || 0) + i.valor;
     const entradas = soma("entrada"), gastos = soma("gasto"), investido = soma("investimento") - soma("resgate");
     const cartao = its.filter(i => i.fatura).reduce((a, i) => a + i.valor, 0);
-    return { its, entradas, gastos, investido, cartao, sobra: entradas - gastos - investido, porCat };
+    return { its, pend, aPagar: aPagarTot, entradas, gastos, investido, cartao, sobra: entradas - gastos - investido, porCat };
   }
   // Soma das sobras de todos os meses anteriores a m: o saldo com que o mês começa
+  // (para meses futuros, a fatura ainda a pagar deste mês também sai)
   function saldoAnterior(m) {
     const meses = new Set(todos().filter(i => i.data).map(mesRef));
     let s = 0;
-    for (const x of meses) if (x < m) s += resumo(x).sobra;
+    for (const x of meses) if (x < m) { const r = resumo(x); s += r.sobra - r.aPagar; }
     return s;
   }
 
@@ -1015,21 +1027,32 @@ Frase: ${txt}`;
     const meta = r.entradas * (S.config.metaInvest || 0);
     const pct = meta > 0 ? Math.min(100, r.investido / meta * 100) : 0;
     const saldoIni = saldoAnterior(ano ? y + "-01" : S.mes), saldoFim = saldoIni + r.sobra;
-    // Barra do mês: gastos, investido e sobra, cada parte do tamanho do seu valor
-    const partes = [["g", r.gastos], ["i", Math.max(0, r.investido)], ["s", Math.max(0, r.sobra)]].filter(([, v]) => v > 0);
+    // Barra do mês: gastos, investido e o saldo que resta, cada parte do tamanho do seu valor
+    const partes = [["g", r.gastos], ["i", Math.max(0, r.investido)], ["s", Math.max(0, saldoFim)]].filter(([, v]) => v > 0);
+    // Quadro da fatura do mês: a pagar (com botão), paga ou já descontada
+    let fatBox = "";
+    if (!ano) {
+      const F = faturaDoMes(S.mes), totF = todos().filter(i => i.fatura === F).reduce((a, i) => a + i.valor, 0), paga = faturaPaga(F);
+      const nomeF = mesNome(F, { month: "long" });
+      if (totF > 0) fatBox = paga
+        ? `<div><span class="k">Fatura de ${nomeF}</span><span class="v" style="color:var(--gasto)">−${brl(totF)}</span><span class="s" style="color:var(--entrada)">✓ paga em ${diaMes(paga)}</span></div>`
+        : r.aPagar ? `<div class="apagar"><span class="k">Fatura a pagar · vence ${venceEm(F)}</span><span class="v">${brl(totF)}</span><button class="small primary" data-pagar="${F}">Paguei</button></div>`
+        : `<div><span class="k">Fatura de ${nomeF}</span><span class="v" style="color:var(--gasto)">−${brl(totF)}</span><span class="s">${S.mes > ym(new Date()) ? "prevista" : `venceu ${venceEm(F)}`}</span></div>`;
+    }
     $("kpis").innerHTML = `
       <div class="hero">
-        <span class="k">${ano ? `Saldo no fim de ${y}` : S.mes > ym(new Date()) ? "Saldo previsto" : "Saldo total"}</span>
+        <span class="k">${ano ? `Saldo no fim de ${y}` : S.mes > ym(new Date()) ? "Saldo previsto" : "Saldo"}</span>
         <span class="v" style="color:${saldoFim < 0 ? "var(--gasto)" : "var(--ink)"}">${brl(saldoFim)}</span>
+        ${r.aPagar ? `<span class="s">Depois da fatura: <b>${brl(saldoFim - r.aPagar)}</b></span>` : ""}
       </div>
-      <div class="saldo2">
+      <div class="saldo2${fatBox ? "" : " um"}">
         <div><span class="k">Veio de ${ano ? y - 1 : mesNome(addMonths(S.mes, -1), { month: "long" })}</span><span class="v" style="color:${saldoIni < 0 ? "var(--gasto)" : "var(--ink)"}">${comSinal(saldoIni)}</span></div>
-        <div><span class="k">Resultado ${ano ? `de ${y}` : "do mês"}</span><span class="v" style="color:${r.sobra < 0 ? "var(--gasto)" : "var(--entrada)"}">${comSinal(r.sobra)}</span>${r.sobra < 0 && r.cartao ? `<span class="s">inclui fatura ${brl(r.cartao)}</span>` : ""}</div>
+        ${fatBox}
       </div>
       ${partes.length ? `<div class="dv-bar" style="margin:0" role="img" aria-label="Gastos ${brl(r.gastos)}, investido ${brl(r.investido)}, sobra ${brl(r.sobra)}">${partes.map(([c, v]) => `<span class="${c}" style="flex:${v} 1 0"></span>`).join("")}</div>` : ""}
       <div class="mini3">
         <button data-vertipo="entrada" aria-label="Ver entradas"><span class="k">Entrou</span><span class="v" style="color:var(--entrada)">${brl(r.entradas)}</span></button>
-        <button data-vertipo="gasto" aria-label="Ver gastos"><span class="k">Gastou</span><span class="v" style="color:var(--gasto)">${brl(r.gastos)}</span>${r.cartao ? `<span class="s">${brl(r.cartao)} no cartão${!ano && faturaPaga(faturaDoMes(S.mes)) ? " ✓ pago" : ""}</span>` : ""}</button>
+        <button data-vertipo="gasto" aria-label="Ver gastos"><span class="k">Gastou</span><span class="v" style="color:var(--gasto)">${brl(r.gastos)}</span>${r.cartao ? `<span class="s">${brl(r.cartao)} de fatura</span>` : ""}</button>
         <button data-vertipo="investimento" aria-label="Ver investimentos"><span class="k">Investiu</span><span class="v" style="color:var(--invest)">${brl(r.investido)}</span>${meta > 0 ? `<span class="s">${Math.round(pct)}% da meta</span>` : ""}</button>
       </div>`;
 
@@ -1050,7 +1073,7 @@ Frase: ${txt}`;
     renderParcelas();
     renderInsights(r, rp, cats, meta);
     renderBanco();
-    renderLista(r.its);
+    renderLista([...r.its, ...(r.pend || [])]);
     renderAno();
   }
 
@@ -1176,18 +1199,19 @@ Frase: ${txt}`;
     ).join("")}</div>`;
   }
   const abrirFatura = el => { S.fatAberta = S.fatAberta === el.dataset.fat ? null : el.dataset.fat; renderCartao(); };
-  $("cartao").addEventListener("click", async e => {
+  async function marcarFatura(pg) {
+    const pagas = { ...(S.config.faturasPagas || {}) };
+    if (pg.dataset.pagar) pagas[pg.dataset.pagar] = iso(hoje()); else delete pagas[pg.dataset.despagar];
+    pg.disabled = true;
+    try { await salvarConfig({ ...S.config, faturasPagas: pagas }, false); if (pg.dataset.pagar) msg("Fatura paga: valor descontado do saldo.", "ok"); }
+    catch (er) { pg.disabled = false; msg(erroDb(er), "err"); }
+  }
+  $("cartao").addEventListener("click", e => {
     const pg = e.target.closest("[data-pagar],[data-despagar]");
-    if (pg) {
-      const pagas = { ...(S.config.faturasPagas || {}) };
-      if (pg.dataset.pagar) pagas[pg.dataset.pagar] = iso(hoje()); else delete pagas[pg.dataset.despagar];
-      pg.disabled = true;
-      try { await salvarConfig({ ...S.config, faturasPagas: pagas }, false); if (pg.dataset.pagar) msg("Fatura marcada como paga.", "ok"); }
-      catch (er) { pg.disabled = false; msg(erroDb(er), "err"); }
-      return;
-    }
+    if (pg) { marcarFatura(pg); return; }
     const el = e.target.closest("[data-fat]"); if (el) abrirFatura(el);
   });
+  $("kpis").addEventListener("click", e => { const pg = e.target.closest("[data-pagar]"); if (pg) marcarFatura(pg); });
   $("cartao").addEventListener("keydown", e => { const el = e.target.closest("button") ? null : e.target.closest("[data-fat]"); if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrirFatura(el); } });
 
   // Compromissos a partir do mês que vem (sempre em relação a hoje)
@@ -1259,8 +1283,17 @@ Frase: ${txt}`;
     for (const [g, nome] of [["gasto", "Gastos"], ["entrada", "Entradas"], ["investimento", "Investimentos"]]) {
       const doGrupo = ord.filter(i => grupoDe(i) === g);
       if (!doGrupo.length) continue;
-      const tot = doGrupo.reduce((a, i) => a + (i.tipo === "resgate" ? -i.valor : i.valor), 0);
-      html += `<div class="grp"><span>${nome}</span><b style="color:var(--${g === "investimento" ? "invest" : g})">${brl(tot)}</b></div>` + linhasLista(doGrupo);
+      // A fatura a pagar aparece, mas só entra no total quando for paga
+      const tot = doGrupo.filter(i => !aPagar(i)).reduce((a, i) => a + (i.tipo === "resgate" ? -i.valor : i.valor), 0);
+      html += `<div class="grp"><span>${nome}</span><b style="color:var(--${g === "investimento" ? "invest" : g})">${brl(tot)}</b></div>`;
+      if (g !== "gasto") { html += linhasLista(doGrupo); continue; }
+      // Gastos: à vista por dia; compras no cartão juntas, como o pagamento de cada fatura
+      html += linhasLista(doGrupo.filter(i => !i.fatura));
+      for (const F of [...new Set(doGrupo.filter(i => i.fatura).map(i => i.fatura))].sort()) {
+        const xs = doGrupo.filter(i => i.fatura === F), v = xs.reduce((a, i) => a + i.valor, 0), paga = faturaPaga(F);
+        const st = paga ? `<span class="ok">✓ paga ${diaMes(paga)}</span>` : xs.some(aPagar) ? `<span class="pill">a pagar</span>` : `vence ${venceEm(F)}`;
+        html += `<div class="sub-fat"><span>💳 Fatura de ${mesNome(F, { month: "long" })} · ${st}</span><b>${brl(v)}</b></div>` + linhasLista(xs);
+      }
     }
     $("lista").innerHTML = html;
   }
